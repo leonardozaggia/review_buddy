@@ -3,11 +3,12 @@ Main paper searcher - coordinates all search sources and provides unified interf
 """
 
 import logging
+import re
 from typing import List, Dict, Optional, Set
 from datetime import datetime, date
 from pathlib import Path
 
-from .models import Paper
+from .models import Paper, normalize_title, normalize_doi
 from .config import Config
 from .searchers.scopus_searcher import ScopusSearcher
 from .searchers.pubmed_searcher import PubMedSearcher
@@ -16,6 +17,44 @@ from .searchers.ieee_searcher import IEEESearcher
 
 
 logger = logging.getLogger(__name__)
+
+
+# Scopus-only query syntax. Every source is sent the SAME query string, and
+# only Scopus parses these. Nowhere else treats them as an error:
+#   - PubMed turns TITLE-ABS-KEY into an ordinary search term and ANDs it in
+#     ('"TITLE-ABS-KEY"[Title/Abstract] AND (...)'), so nothing matches and it
+#     returns 0 with HTTP 200, no error and no warning.
+#   - arXiv returns unrelated papers instead.
+# Both outcomes are indistinguishable from "this database has nothing on your
+# topic", which is why they need calling out before the search runs.
+_SCOPUS_FIELD_CODES = ("TITLE(", "ABS(", "KEY(", "AUTH(", "AFFIL(",
+                       "SRCTITLE(", "DOCTYPE(", "PUBYEAR")
+_SCOPUS_PROXIMITY = re.compile(r"\b(?:W|PRE)/\d+\b", re.IGNORECASE)
+_SHORT_WILDCARD = re.compile(r"\b\w{1,3}\*")
+
+# Sources that receive the query verbatim and cannot parse Scopus syntax.
+_NON_SCOPUS_SOURCES = ("pubmed", "arxiv", "scholar", "ieee")
+
+
+def scopus_only_constructs(query: str) -> List[str]:
+    """Return the Scopus-specific constructs found in `query`, if any."""
+    found = []
+    upper = query.upper()
+
+    if "TITLE-ABS-KEY(" in upper:
+        found.append("TITLE-ABS-KEY(...)")
+        upper = upper.replace("TITLE-ABS-KEY(", " ")  # contains "KEY(" as a substring
+
+    for code in _SCOPUS_FIELD_CODES:
+        if code in upper:
+            found.append(f"{code}...)" if code.endswith("(") else code)
+
+    if _SCOPUS_PROXIMITY.search(query):
+        found.append("proximity operator (W/n or PRE/n)")
+    if _SHORT_WILDCARD.search(query):
+        found.append("wildcard with under 4 leading characters (PubMed ignores these)")
+
+    return found
 
 
 class PaperSearcher:
@@ -32,7 +71,8 @@ class PaperSearcher:
             config: Configuration object (creates default if None)
         """
         self.config = config or Config()
-        self.papers: Dict[str, Paper] = {}  # Deduplicated papers by title
+        self.papers: Dict[str, Paper] = {}  # Deduplicated papers by normalized title
+        self._doi_index: Dict[str, str] = {}  # normalized DOI -> title key
     
     def search_all(
         self,
@@ -55,7 +95,8 @@ class PaperSearcher:
             Deduplicated list of Paper objects
         """
         self.papers = {}  # Reset
-        
+        self._doi_index = {}
+
         # Determine which sources to use
         if sources is None:
             sources = []
@@ -72,7 +113,19 @@ class PaperSearcher:
         
         logger.info(f"Searching sources: {sources}")
         logger.info(f"Query: {query}")
-        
+
+        offenders = scopus_only_constructs(query)
+        affected = [s for s in sources if str(s).lower() in _NON_SCOPUS_SOURCES]
+        if offenders and affected:
+            logger.warning(
+                "Query contains Scopus-only syntax: %s. Scopus honours it, but %s "
+                "receive the same string verbatim and will return 0 or unrelated results — "
+                "neither API reports this as an error, so it looks like the database simply "
+                "has nothing. For a multi-source search use plain boolean syntax: quoted "
+                "phrases, AND / OR / NOT, and parentheses.",
+                ", ".join(offenders), " and ".join(affected),
+            )
+
         # Search each source
         if 'scopus' in sources and self.config.has_scopus_access():
             self._search_scopus(query, year_from, year_to)
@@ -161,9 +214,10 @@ class PaperSearcher:
                 email=self.config.pubmed_email,
                 api_key=self.config.pubmed_api_key,
                 max_results=self.config.max_results_per_source,
-                timeout=self.config.timeout
+                timeout=self.config.timeout,
+                field=getattr(self.config, "pubmed_field", "tiab"),
             )
-            
+
             papers = searcher.search(query, year_from, year_to)
             self._add_papers(papers)
             
@@ -204,9 +258,10 @@ class PaperSearcher:
             
             searcher = ScholarSearcher(
                 max_results=self.config.max_results_per_source,
-                timeout=self.config.timeout
+                timeout=self.config.timeout,
+                overall_timeout=45,  # hard cap: Google Scholar hangs when blocked
             )
-            
+
             papers = searcher.search(query, year_from, year_to)
             self._add_papers(papers)
             
@@ -241,25 +296,30 @@ class PaperSearcher:
     def _add_papers(self, papers: List[Paper]):
         """
         Add papers to collection, deduplicating and merging data.
-        
-        Deduplication priority:
+
+        Duplicate detection:
+        1. Same DOI (normalized) - catches same paper with differing titles
+        2. Same normalized title (punctuation/case-insensitive) - catches e.g.
+           PubMed's trailing period vs Scopus's bare title
+
+        Merge priority:
         1. Prefer PubMed papers (higher download success rate)
         2. If neither or both are PubMed, prefer more recent publication
         3. Merge missing fields from other paper
-        
+
         Args:
             papers: List of papers to add
         """
         for paper in papers:
-            key = paper.title.lower().strip()
-            
-            if key in self.papers:
+            key = self._find_existing_key(paper)
+
+            if key is not None:
                 existing = self.papers[key]
                 new = paper
-                
+
                 # Determine which paper to keep as primary
                 should_replace = self._should_replace_paper(existing, new)
-                
+
                 if should_replace:
                     # Keep new paper as primary, merge existing data into it
                     new.merge_with(existing)
@@ -267,9 +327,32 @@ class PaperSearcher:
                 else:
                     # Keep existing paper as primary, merge new data into it
                     existing.merge_with(new)
+
+                # Surviving paper may have gained a DOI through the merge
+                self._register_doi(key, self.papers[key])
             else:
                 # Add new paper
+                key = normalize_title(paper.title)
                 self.papers[key] = paper
+                self._register_doi(key, paper)
+
+    def _find_existing_key(self, paper: Paper) -> Optional[str]:
+        """Find the key of an already-stored duplicate of this paper, if any."""
+        if paper.doi:
+            doi = normalize_doi(paper.doi)
+            if doi in self._doi_index:
+                return self._doi_index[doi]
+
+        key = normalize_title(paper.title)
+        if key in self.papers:
+            return key
+
+        return None
+
+    def _register_doi(self, key: str, paper: Paper):
+        """Register a paper's DOI in the DOI index."""
+        if paper.doi:
+            self._doi_index[normalize_doi(paper.doi)] = key
     
     def _should_replace_paper(self, existing: Paper, new: Paper) -> bool:
         """
