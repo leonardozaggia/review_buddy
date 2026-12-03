@@ -99,10 +99,9 @@ def sample_from_scopus(query: str, publisher: str, limit: int,
 
 
 def sample_from_bib(bib_path: str, publisher: str, limit: int):
-    import bibtexparser
+    from src.searchers.bib_loader import load_bib_entries
     prefixes = PREFIXES[publisher]
-    with open(bib_path, encoding="utf-8") as f:
-        entries = bibtexparser.load(f).entries
+    entries = load_bib_entries(bib_path)
     hits = [e for e in entries
             if e.get("doi", "").lower().startswith(prefixes)]
     print(f"  {len(hits)} {publisher} DOIs in {bib_path}")

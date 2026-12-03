@@ -449,13 +449,13 @@ def main() -> int:
     rc, t = run_step("01_fetch_metadata.py", "STEP 1/3 — Fetch metadata")
     timings.append(("Fetch metadata", t, rc))
     if rc != 0:
-        return _summary(timings, aborted=True)
+        return _summary(timings, settings, aborted=True)
 
     filter_script = "02_abstract_filter_ai.py" if args.ai else "02_abstract_filter.py"
     rc, t = run_step(filter_script, f"STEP 2/3 — Filter abstracts ({'AI' if args.ai else 'keyword'})")
     timings.append(("Filter abstracts", t, rc))
     if rc != 0:
-        return _summary(timings, aborted=True)
+        return _summary(timings, settings, aborted=True)
 
     if not args.skip_download:
         # Preflight already settled the Zotero question above; tell 03 not to
@@ -463,11 +463,21 @@ def main() -> int:
         rc, t = run_step("03_download_papers.py", "STEP 3/3 — Download PDFs",
                          extra_env={"REVIEW_BUDDY_PREFLIGHT": "1"})
         timings.append(("Download PDFs", t, rc))
+        if rc != 0:
+            return _summary(timings, settings, aborted=True)
 
-    return _summary(timings)
+    return _summary(timings, settings)
 
 
-def _summary(timings, aborted=False) -> int:
+def _display(path: Path) -> str:
+    """Path relative to the project root when it is inside it, else absolute."""
+    try:
+        return str(path.resolve().relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _summary(timings, settings, aborted=False) -> int:
     hr(c("PIPELINE SUMMARY", "bold"))
     total = sum(t for _, t, _ in timings)
     for label, secs, rc in timings:
@@ -475,17 +485,18 @@ def _summary(timings, aborted=False) -> int:
         print(f"  {label:22s} {secs:6.0f}s   {mark}")
     print(f"  {'TOTAL':22s} {total:6.0f}s   ({total/60:.1f} min)")
 
-    # Point at the outputs that exist
-    results = ROOT / "results"
+    # Point at the outputs that exist. The steps run with cwd=ROOT, so the
+    # configured (possibly relative) directories resolve against ROOT.
+    results = ROOT / settings.results_dir
     for rel in ["references.bib", "references_filtered.bib",
-                "references_filtered_ai.bib", "papers.csv", "pdfs"]:
+                "references_filtered_ai.bib", "papers.csv"]:
         p = results / rel
         if p.exists():
-            if p.is_dir():
-                n = len(list(p.glob("*.pdf")))
-                print(f"  → {p.relative_to(ROOT)}/  ({n} PDFs)")
-            else:
-                print(f"  → {p.relative_to(ROOT)}")
+            print(f"  → {_display(p)}")
+    pdfs = ROOT / settings.pdf_dir
+    if pdfs.is_dir():
+        n = len(list(pdfs.glob("*.pdf")))
+        print(f"  → {_display(pdfs)}/  ({n} PDFs)")
     print()
     if aborted:
         print(c("Pipeline aborted (a step failed above).", "red"))

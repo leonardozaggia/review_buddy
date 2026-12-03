@@ -9,14 +9,14 @@ CUSTOMIZE YOUR FILTERS BELOW - Edit the settings in the CONFIG section.
 Usage:
     python 02_abstract_filter.py
 
-Output:
-    - results/papers_filtered.csv - Filtered papers
-    - results/references_filtered.bib - Filtered bibliography
-    - results/filtered_out/ - Papers removed by each filter
+Output (in search.output_dir from config.yaml, default results/):
+    - papers_filtered.csv - Filtered papers
+    - references_filtered.bib - Filtered bibliography
+    - filtered_out/ - Papers removed by each filter
 """
 
 import logging
-from pathlib import Path
+import sys
 
 from src.abstract_filter import AbstractFilter
 from src.utils import load_papers_from_bib, save_papers_csv, save_papers_bib
@@ -31,7 +31,8 @@ from src.settings import load_settings
 # change keyword lists, so your customizations stay out of git history.
 # ============================================================================
 
-_FILTER = load_settings().filter
+_SETTINGS = load_settings()
+_FILTER = _SETTINGS.filter
 FILTERS_ENABLED = _FILTER.get("enabled", {})   # {filter_name: bool}
 KEYWORD_FILTERS = _FILTER.get("keywords", {})  # {filter_name: [keywords]}
 
@@ -52,25 +53,27 @@ def main():
     logger.info("="*70)
     
     # Setup paths
-    results_dir = Path("results")
+    # Same directory step 1 wrote to (search.output_dir in config.yaml)
+    results_dir = _SETTINGS.results_dir
     bib_file = results_dir / "references.bib"
     filtered_dir = results_dir / "filtered_out"
-    filtered_dir.mkdir(exist_ok=True)
-    
+
     # Check if input file exists
     if not bib_file.exists():
         logger.error(f"Input file not found: {bib_file}")
         logger.error("Please run 01_fetch_metadata.py first")
-        return
-    
+        return 1
+
+    filtered_dir.mkdir(parents=True, exist_ok=True)
+
     # Load papers
     logger.info(f"\nLoading papers from {bib_file}...")
     papers = load_papers_from_bib(bib_file)
-    
+
     if not papers:
         logger.error("No papers loaded. Exiting.")
-        return
-    
+        return 1
+
     logger.info(f"Loaded {len(papers)} papers")
     
     # Create filter and register all keyword filters
@@ -133,7 +136,8 @@ def main():
     logger.info(f"  - {results_dir / 'references_filtered.bib'}")
     logger.info(f"\nFiltered out papers saved to: {filtered_dir}/")
     logger.info("\nNext step: Run 03_download_papers.py to download PDFs")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

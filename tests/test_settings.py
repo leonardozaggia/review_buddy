@@ -103,3 +103,44 @@ def test_missing_config_yaml_uses_example_defaults(tmp_path):
     s = load_settings(config_path=tmp_path / "does_not_exist.yaml")
     assert isinstance(s, Settings)
     assert s.download["max_workers"] == 4
+
+
+# --- Output locations follow search.output_dir ------------------------------
+# Regression: steps 2 and 3 hardcoded "results/", so a custom
+# search.output_dir made step 1 write to one folder and step 2 crash looking
+# in another.
+
+def _write_config(tmp_path, *lines):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("".join(line + chr(10) for line in lines), encoding="utf-8")
+    return cfg
+
+
+def test_results_dir_defaults_to_results(tmp_path):
+    s = load_settings(config_path=tmp_path / "does_not_exist.yaml")
+    assert s.results_dir == Path("results")
+    assert s.pdf_dir == Path("results") / "pdfs"
+
+
+def test_custom_output_dir_moves_every_step(tmp_path):
+    out = tmp_path / "my_review"
+    cfg = _write_config(tmp_path, "search:", f"  output_dir: '{out.as_posix()}'")
+    s = load_settings(config_path=cfg)
+    assert s.results_dir == out
+    assert s.pdf_dir == out / "pdfs"                       # follows unless set
+    assert s.resolve_bib_file() == out / "references.bib"  # nothing filtered yet
+
+    out.mkdir()
+    (out / "references_filtered.bib").write_text("", encoding="utf-8")
+    assert s.resolve_bib_file() == out / "references_filtered.bib"
+
+
+def test_explicit_download_paths_win(tmp_path):
+    cfg = _write_config(
+        tmp_path,
+        "search:", "  output_dir: a",
+        "download:", "  bib_file: b/custom.bib", "  output_dir: c/pdfs",
+    )
+    s = load_settings(config_path=cfg)
+    assert s.resolve_bib_file() == Path("b/custom.bib")
+    assert s.pdf_dir == Path("c/pdfs")

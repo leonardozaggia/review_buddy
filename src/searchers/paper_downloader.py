@@ -118,8 +118,11 @@ class PaperDownloader:
         self.failed_papers = []
 
     def download_from_bib(self, bib_file: str):
-        import bibtexparser
-        
+        try:
+            from .bib_loader import load_bib_entries
+        except ImportError:
+            from bib_loader import load_bib_entries
+
         # Log session start with separator
         self.logger.info("="*80)
         self.logger.info(f"NEW DOWNLOAD SESSION STARTED")
@@ -130,9 +133,7 @@ class PaperDownloader:
         self.logger.info(f"Zotero translators: {'enabled (' + self.zotero.base_url + ')' if self.zotero else 'not available'}")
         self.logger.info("="*80)
         
-        with open(bib_file, encoding="utf-8") as f:
-            bib_db = bibtexparser.load(f)
-        papers = bib_db.entries
+        papers = load_bib_entries(bib_file)
         self.stats['total'] = len(papers)
         
         self.logger.info(f"Loaded {len(papers)} papers from {bib_file}")

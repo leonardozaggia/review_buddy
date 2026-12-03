@@ -197,3 +197,58 @@ def test_bmi_not_in_bci_filter():
     ns = {}
     exec(compile(src[: src.index("# Configure logging")], "02_abstract_filter.py", "exec"), ns)
     assert "bmi" not in ns["KEYWORD_FILTERS"]["bci"]
+
+
+# --- bibtexparser 1.x / 2.x compatibility ----------------------------------
+# Regression: bibtexparser 2.0 removed `load`, so a fresh install crashed both
+# the filter and the downloader with "module 'bibtexparser' has no attribute
+# 'load'". These run against whichever major version is installed.
+
+def test_load_bib_entries_returns_v1_shaped_dicts(tmp_path):
+    from src.searchers.bib_loader import load_bib_entries
+    f = tmp_path / "in.bib"
+    f.write_text("""@article{Smith_2021,
+      Title = {A Study of Things},
+      author = {Jane Smith and Bob Jones},
+      year = 2021,
+      doi = {10.1/abc},
+    }
+
+    @article{Lee_2022,
+      title = {Zweite Studie über Dinge},
+      year = {2022},
+    }
+    """, encoding="utf-8")
+    entries = load_bib_entries(f)
+    assert [e["ID"] for e in entries] == ["Smith_2021", "Lee_2022"]
+    first = entries[0]
+    assert first["ENTRYTYPE"] == "article"
+    assert first["title"] == "A Study of Things"   # field names lowercased
+    assert first["year"] == "2021"                 # always a string
+    assert first["doi"] == "10.1/abc"
+    assert entries[1]["title"] == "Zweite Studie über Dinge"
+
+
+def test_load_bib_entries_keeps_duplicate_cite_keys(tmp_path):
+    """Two papers sharing a cite key are still two papers."""
+    from src.searchers.bib_loader import load_bib_entries
+    f = tmp_path / "dup.bib"
+    f.write_text("""@article{k, title = {First}, year = {2020}}
+
+    @article{k, title = {Second}, year = {2021}}
+    """, encoding="utf-8")
+    assert [e["title"] for e in load_bib_entries(f)] == ["First", "Second"]
+
+
+def test_bibtex_round_trip_through_saver(tmp_path):
+    """What save_papers_bib writes, load_papers_from_bib reads back."""
+    p = Paper(title="Round Trip"); p.cite_key = "RT_2023"
+    p.publication_date = date(2023, 1, 1); p.authors = ["A One", "B Two"]
+    p.doi = "10.5/rt"; p.abstract = "50% of n=12 infants; see a@b.org."
+    out = tmp_path / "out.bib"
+    save_papers_bib([p], out)
+    back = load_papers_from_bib(out)
+    assert len(back) == 1
+    assert (back[0].title, back[0].cite_key, back[0].doi) == ("Round Trip", "RT_2023", "10.5/rt")
+    assert back[0].authors == ["A One", "B Two"]
+    assert back[0].publication_date.year == 2023

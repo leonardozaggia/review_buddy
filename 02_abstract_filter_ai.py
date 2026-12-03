@@ -13,17 +13,17 @@ Requirements:
     - Ollama installed with model pulled (e.g., llama3.1)
     - Ollama server running (starts automatically in SLURM job)
 
-Output:
-    - results/papers_filtered_ai.csv - Filtered papers
-    - results/references_filtered_ai.bib - Filtered bibliography
-    - results/manual_review_ai.csv - Papers flagged for manual review
-    - results/filtered_out_ai/ - Papers removed by each filter
-    - results/ai_filtering_log_*.json - Detailed decision log
+Output (in search.output_dir from config.yaml, default results/):
+    - papers_filtered_ai.csv - Filtered papers
+    - references_filtered_ai.bib - Filtered bibliography
+    - manual_review_ai.csv - Papers flagged for manual review
+    - filtered_out_ai/ - Papers removed by each filter
+    - ai_filtering_log_*.json - Detailed decision log
 """
 
 import logging
 import os
-from pathlib import Path
+import sys
 import requests
 
 from src.ai_abstract_filter import AIAbstractFilter
@@ -40,7 +40,8 @@ from src.settings import load_settings
 # language filter prompts. Edit that file, not this script.
 # ============================================================================
 
-_AI = load_settings().ai_filter
+_SETTINGS = load_settings()
+_AI = _SETTINGS.ai_filter
 
 AI_CONFIG = {
     # OLLAMA_MODEL env var overrides the config value (handy on HPC/SLURM)
@@ -74,16 +75,18 @@ def main():
     logger.info("="*70)
     
     # Setup paths
-    results_dir = Path("results")
+    # Same directory step 1 wrote to (search.output_dir in config.yaml)
+    results_dir = _SETTINGS.results_dir
     bib_file = results_dir / "references.bib"
     filtered_dir = results_dir / "filtered_out_ai"
-    filtered_dir.mkdir(exist_ok=True)
-    
+
     # Check if input file exists
     if not bib_file.exists():
         logger.error(f"Input file not found: {bib_file}")
         logger.error("Please run 01_fetch_metadata.py first")
-        return
+        return 1
+
+    filtered_dir.mkdir(parents=True, exist_ok=True)
     
     # Check if Ollama server is reachable
     logger.info(f"\nChecking Ollama server at {AI_CONFIG['ollama_url']}...")
@@ -97,11 +100,11 @@ def main():
         logger.error("  1. Make sure Ollama is installed: https://ollama.ai")
         logger.error("  2. Start the Ollama server: ollama serve")
         logger.error("  3. Re-run this script")
-        return
+        return 1
     except requests.exceptions.Timeout:
         logger.error(f"✗ Ollama server at {AI_CONFIG['ollama_url']} is not responding")
         logger.error("Check if the server is running: ollama serve")
-        return
+        return 1
     except Exception as e:
         logger.warning(f"Could not verify Ollama server status: {e}")
         logger.warning("Continuing anyway...")
@@ -112,7 +115,7 @@ def main():
     
     if not papers:
         logger.error("No papers loaded. Exiting.")
-        return
+        return 1
     
     logger.info(f"Loaded {len(papers)} papers")
     
@@ -135,7 +138,7 @@ def main():
         )
     except Exception as e:
         logger.error(f"Failed to initialize Ollama client: {e}")
-        return
+        return 1
     
     # Create AI filter
     ai_filter = AIAbstractFilter(
@@ -226,7 +229,8 @@ def main():
     logger.info("  1. Review papers in manual_review_ai.csv")
     logger.info("  2. Run scripts/compare_filters.py to compare with keyword filtering")
     logger.info("  3. Run 03_download_papers.py to download PDFs")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

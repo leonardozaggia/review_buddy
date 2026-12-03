@@ -50,7 +50,7 @@ YEAR_FROM = _SEARCH.get("year_from", 2020)
 YEAR_TO = _SEARCH.get("year_to")                     # None = up to current year
 MAX_RESULTS_PER_SOURCE = _SEARCH.get("max_results_per_source", 10)
 SOURCES = _SEARCH.get("sources", ['scopus', 'pubmed', 'arxiv', 'scholar'])
-OUTPUT_DIR = Path(_SEARCH.get("output_dir", "results"))
+OUTPUT_DIR = _SETTINGS.results_dir
 
 def main():
     """Main execution function"""

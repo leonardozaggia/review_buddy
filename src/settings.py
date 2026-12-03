@@ -51,7 +51,7 @@ _FALLBACK_DEFAULTS: Dict[str, Any] = {
     },
     "download": {
         "bib_file": None,
-        "output_dir": "results/pdfs",
+        "output_dir": None,   # None = <search.output_dir>/pdfs
         "max_workers": 4,
         "use_zotero": True,
         "use_scihub": False,
@@ -125,6 +125,29 @@ class Settings:
     @property
     def download(self) -> Dict[str, Any]:
         return self._data.get("download", {})
+
+    @property
+    def results_dir(self) -> Path:
+        """Where step 1 writes and steps 2-3 read: `search.output_dir`."""
+        return Path(self.search.get("output_dir") or "results")
+
+    @property
+    def pdf_dir(self) -> Path:
+        """`download.output_dir`, or `<results_dir>/pdfs` when it is unset."""
+        explicit = self.download.get("output_dir")
+        return Path(explicit) if explicit else self.results_dir / "pdfs"
+
+    def resolve_bib_file(self) -> Path:
+        """
+        The bibliography step 3 downloads from: `download.bib_file` if set,
+        otherwise the keyword-filtered bib in `results_dir` if it exists,
+        otherwise the unfiltered one.
+        """
+        explicit = self.download.get("bib_file")
+        if explicit:
+            return Path(explicit)
+        filtered = self.results_dir / "references_filtered.bib"
+        return filtered if filtered.exists() else self.results_dir / "references.bib"
 
     def resolve_query(self) -> str:
         """

@@ -33,17 +33,13 @@ from src.settings import load_settings
 
 # Load environment variables and run configuration
 load_dotenv()
-CONFIG = load_settings().download
+_SETTINGS = load_settings()
+CONFIG = _SETTINGS.download
 
-# Resolve settings (bib_file: explicit if set, else auto-pick filtered > default)
-if CONFIG.get("bib_file"):
-    BIB_FILE = Path(CONFIG["bib_file"])
-else:
-    filtered = Path("results/references_filtered.bib")
-    default = Path("results/references.bib")
-    BIB_FILE = filtered if filtered.exists() else default
-
-OUTPUT_DIR = Path(CONFIG.get("output_dir", "results/pdfs"))
+# bib_file: explicit if set, else auto-pick filtered > unfiltered inside
+# search.output_dir. output_dir: explicit if set, else <search.output_dir>/pdfs.
+BIB_FILE = _SETTINGS.resolve_bib_file()
+OUTPUT_DIR = _SETTINGS.pdf_dir
 USE_SCIHUB = CONFIG.get("use_scihub", False)
 USE_ZOTERO = CONFIG.get("use_zotero", True)
 MAX_WORKERS = CONFIG.get("max_workers", 4)

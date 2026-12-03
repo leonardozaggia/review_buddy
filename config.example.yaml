@@ -145,9 +145,10 @@ filter:
 # --- Step 3: 03_download_papers.py ------------------------------------------
 download:
   # Which bibliography to download from. null = auto-pick
-  # (results/references_filtered.bib if it exists, else results/references.bib)
+  # (references_filtered.bib if it exists, else references.bib - both looked up
+  # in search.output_dir, so changing that one setting moves the whole run)
   bib_file: null
-  output_dir: results/pdfs
+  output_dir: null        # null = <search.output_dir>/pdfs
 
   max_workers: 4          # parallel download workers (1 = sequential)
   use_zotero: true        # Zotero resolver chain (OA index + translation server)

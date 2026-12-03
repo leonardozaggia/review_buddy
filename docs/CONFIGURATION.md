@@ -236,9 +236,10 @@ silently reusing old verdicts.
 | `results/filtered_out_ai/` | What each filter removed, one CSV per filter |
 | `results/ai_filtering_log_*.json` | Per-paper decision, confidence and reasoning |
 
-`03_download_papers.py` picks `results/references_filtered.bib` if it exists and
-falls back to `results/references.bib`. To download the AI-filtered set, point
-`download.bib_file` at `results/references_filtered_ai.bib`.
+`03_download_papers.py` picks `references_filtered.bib` if it exists and falls
+back to `references.bib`, both looked up in `search.output_dir`. To download the
+AI-filtered set, point `download.bib_file` at `references_filtered_ai.bib` in
+that directory.
 
 Compare the two filtering strategies on the same corpus with
 `python scripts/compare_filters.py`.
@@ -248,7 +249,7 @@ Compare the two filtering strategies on the same corpus with
 ```yaml
 download:
   bib_file: null          # null = auto-pick filtered, else unfiltered
-  output_dir: results/pdfs
+  output_dir: null        # null = <search.output_dir>/pdfs
   max_workers: 4          # parallel download workers (1 = sequential)
   use_zotero: true        # Zotero resolver chain (OA index + translation server)
   use_scihub: false       # Sci-Hub fallback (use responsibly, per local law)

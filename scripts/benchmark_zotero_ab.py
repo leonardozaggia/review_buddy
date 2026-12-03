@@ -37,9 +37,8 @@ from src.searchers.paper_downloader import PaperDownloader
 def load_entries(args):
     """Return a list of bibtex-like entry dicts."""
     if args.bib:
-        import bibtexparser
-        with open(args.bib, encoding="utf-8") as f:
-            return bibtexparser.load(f).entries
+        from src.searchers.bib_loader import load_bib_entries
+        return load_bib_entries(args.bib)
     data = json.loads(Path(args.dois).read_text(encoding="utf-8"))
     return [{"title": d.get("title") or d["doi"], "doi": d["doi"], "url": d.get("url"),
              "publisher": d.get("publisher", "?")} for d in data]

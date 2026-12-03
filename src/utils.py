@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 def load_papers_from_bib(bib_file: Path) -> List[Paper]:
     """
-    Load papers from a BibTeX file using the `bibtexparser` library.
+    Load papers from a BibTeX file (bibtexparser 1.x or 2.x, via bib_loader).
 
     Preserves every field the Paper model supports (including volume, issue,
     pages, publisher, issn) and keeps the original cite key, so metadata is not
@@ -28,15 +28,12 @@ def load_papers_from_bib(bib_file: Path) -> List[Paper]:
     Returns:
         List of Paper objects
     """
-    import bibtexparser
+    from .searchers.bib_loader import load_bib_entries
 
     papers: List[Paper] = []
 
     try:
-        with open(bib_file, 'r', encoding='utf-8') as f:
-            bib_db = bibtexparser.load(f)
-
-        for entry in bib_db.entries:
+        for entry in load_bib_entries(bib_file):
             try:
                 title = entry.get('title')
                 if not title:
